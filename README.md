@@ -1,15 +1,15 @@
-# dimtrov/sysinfo (PHP System Informations)
+# dimtrovich/sysinfo (PHP System Informations)
 ### A lightweight tool to retrieve informations about your PHP environment
 
-[![Coding Standards](https://github.com/Dimtrov/sysinfo/actions/workflows/test-coding-standards.yml/badge.svg)](https://github.com/Dimtrov/sysinfo/actions/workflows/test-coding-standards.yml)
-[![PHPStan Static Analysis](https://github.com/Dimtrov/sysinfo/actions/workflows/test-phpstan.yml/badge.svg)](https://github.com/Dimtrov/sysinfo/actions/workflows/test-phpstan.yml)
+[![Coding Standards](https://github.com/dimtrovich/sysinfo/actions/workflows/test-coding-standards.yml/badge.svg)](https://github.com/dimtrovich/sysinfo/actions/workflows/test-coding-standards.yml)
+[![PHPStan Static Analysis](https://github.com/dimtrovich/sysinfo/actions/workflows/test-phpstan.yml/badge.svg)](https://github.com/dimtrovich/sysinfo/actions/workflows/test-phpstan.yml)
 [![PHPStan level](https://img.shields.io/badge/PHPStan-max%20level-brightgreen)](phpstan.neon.dist)
-[![Coverage Status](https://coveralls.io/repos/github/Dimtrov/sysinfo/badge.svg?branch=main)](https://coveralls.io/github/Dimtrov/sysinfo?branch=main)
-[![Latest Stable Version](http://poser.pugx.org/Dimtrov/sysinfo/v)](https://packagist.org/packages/Dimtrov/sysinfo)
-[![License](https://img.shields.io/github/license/Dimtrov/sysinfo)](LICENSE)
-[![Total Downloads](http://poser.pugx.org/Dimtrov/sysinfo/downloads)](https://packagist.org/packages/Dimtrov/sysinfo)
+[![Coverage Status](https://coveralls.io/repos/github/dimtrovich/sysinfo/badge.svg?branch=main)](https://coveralls.io/github/dimtrovich/sysinfo?branch=main)
+[![Latest Stable Version](http://poser.pugx.org/dimtrovich/sysinfo/v)](https://packagist.org/packages/dimtrovich/sysinfo)
+[![License](https://img.shields.io/github/license/dimtrovich/sysinfo)](LICENSE)
+[![Total Downloads](http://poser.pugx.org/dimtrovich/sysinfo/downloads)](https://packagist.org/packages/dimtrovich/sysinfo)
 
-`dimtrov/sysinfo` is a simple library to get some info, metrics and available resources of the system the PHP code is running on.
+`dimtrovich/sysinfo` is a simple library to get some info, metrics and available resources of the system the PHP code is running on.
 
 Highlights
 -------
@@ -30,14 +30,14 @@ This library use some native PHP functions like `shell_exec`, `php_uname`, `disk
 
 ```bash
 # Install the package
-composer require dimtrov/sysinfo
+composer require dimtrovich/sysinfo
 ```
 
 ## Usage
 ### Basics
 
 ``` php
-use Dimtrov\Sysinfo;
+use Dimtrovich\Sysinfo;
 
 $sysinfo = new Sysinfo();
 
@@ -82,7 +82,7 @@ $sysinfo->macAddress(); // D7-81-D4-C2-F2-C6
 You can also get informations via a static call of a function like
 
 ``` php
-use Dimtrov\Sysinfo;
+use Dimtrovich\Sysinfo;
 
 Sysinfo::cpuArchitecture();  // Intel x64
 Sysinfo::cpuCores();  // 2
@@ -96,7 +96,7 @@ Sysinfo::cpuName();  // Intel(R) Core(TM) i7-3520M CPU @ 2.90GHz
 You can access to the specific informations grouped by category. for example you can get all the CPU informations in one time 
 
 ``` php
-use Dimtrov\Sysinfo;
+use Dimtrovich\Sysinfo;
 
 Sysinfo::cpu();  // return all the CPU informations (architecture, cores, free, frequency, name, processors, speed, vendor) in array
 

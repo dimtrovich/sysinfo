@@ -1,7 +1,7 @@
 <?php
 
 /**
- * This file is part of dimtrov/sysinfo (PHP System Informations).
+ * This file is part of dimtrovich/sysinfo (PHP System Informations).
  *
  * (c) 2022 Dimitri Sitchet Tomkeu <devcode.dst@gmail.com>
  *
@@ -32,7 +32,7 @@ $options = [
 ];
 
 return Factory::create(new Blitz(), $overrides, $options)->forLibrary(
-    'dimtrov/sysinfo (PHP System Informations)',
+    'dimtrovich/sysinfo (PHP System Informations)',
     'Dimitri Sitchet Tomkeu',
     'devcode.dst@gmail.com',
     2022

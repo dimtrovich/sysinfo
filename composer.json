@@ -1,5 +1,5 @@
 {
-    "name": "dimtrov/sysinfo",
+    "name": "dimtrovich/sysinfo",
     "description": "A lightweight tool to retrieve informations about your PHP environment",
     "type": "library",
     "license": "MIT",

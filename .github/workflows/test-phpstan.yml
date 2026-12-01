@@ -1,8 +1,6 @@
 name: PHPStan Static Analysis
 
 on:
-  schedule:
-    - cron: '0 0 * * *'
   pull_request:
     paths:
       - '**.php'
@@ -30,6 +28,8 @@ jobs:
           - '7.4'
           - '8.0'
           - '8.1'
+          - '8.2'
+          - '8.3'
 
     steps:
       - name: Checkout repository

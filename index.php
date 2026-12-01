@@ -1,10 +1,10 @@
 <?php
 spl_autoload_register(function($name) {
-    $name = str_replace('Dimtrov\\Sysinfo\\', '', $name);
+    $name = str_replace('Dimtrovich\\Sysinfo\\', '', $name);
     require_once './src/' . $name . '.php';
 });
 
-use Dimtrov\Sysinfo\Sysinfo;
+use Dimtrovich\Sysinfo\Sysinfo;
 
 $sysinfo = new Sysinfo();
 

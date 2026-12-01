@@ -1,7 +1,7 @@
 <?php
 
 /**
- * This file is part of dimtrov/sysinfo (PHP System Informations).
+ * This file is part of dimtrovich/sysinfo (PHP System Informations).
  *
  * (c) 2022 Dimitri Sitchet Tomkeu <devcode.dst@gmail.com>
  *
@@ -9,7 +9,7 @@
  * the LICENSE file that was distributed with this source code.
  */
 
-namespace Dimtrov\Sysinfo\Adapters;
+namespace Dimtrovich\Sysinfo\Adapters;
 
 abstract class BaseAdapter
 {

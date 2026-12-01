@@ -1,7 +1,7 @@
 <?php
 
 /**
- * This file is part of dimtrov/sysinfo (PHP System Informations).
+ * This file is part of dimtrovich/sysinfo (PHP System Informations).
  *
  * (c) 2022 Dimitri Sitchet Tomkeu <devcode.dst@gmail.com>
  *
@@ -9,13 +9,13 @@
  * the LICENSE file that was distributed with this source code.
  */
 
-namespace Dimtrov\Sysinfo;
+namespace Dimtrovich\Sysinfo;
 
 use BadMethodCallException;
-use Dimtrov\Sysinfo\Adapters\BaseAdapter;
-use Dimtrov\Sysinfo\Adapters\Linux;
-use Dimtrov\Sysinfo\Adapters\Mac;
-use Dimtrov\Sysinfo\Adapters\Windows;
+use Dimtrovich\Sysinfo\Adapters\BaseAdapter;
+use Dimtrovich\Sysinfo\Adapters\Linux;
+use Dimtrovich\Sysinfo\Adapters\Mac;
+use Dimtrovich\Sysinfo\Adapters\Windows;
 
 /**
  * @method static string            cpuArchitecture()
