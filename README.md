@@ -111,7 +111,22 @@ $sysinfo->ram(); // A instance call is also available
 It's also possible to get all informations with `all()` method. He return a big array that contains all system informations
 
 ## Warning
-To date (23/02/23), this class has only been tested on Windows. Implementations on Linux and Mac are not yet fully completed and therefore have not been tested. Your pull requests are welcome
+Linux and macOS adapters use the operating system's standard procfs, sysctl, vm_stat, df, and ifconfig utilities. Some CPU and memory details may be unavailable when the relevant system files or commands are restricted.
+
+## Tests
+
+Install the development dependencies and run the Kahlan suite:
+
+```bash
+composer install
+composer test
+```
+
+To generate a coverage report and enforce at least 90% statement coverage:
+
+```bash
+composer test:coverage
+```
 
 ## API
 

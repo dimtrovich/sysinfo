@@ -13,7 +13,7 @@
     "prefer-stable": true,
     "autoload": {
         "psr-4": {
-            "Dimtrov\\Sysinfo\\": "src/"
+            "Dimtrovich\\Sysinfo\\": "src/"
         }
     },
     "require": {
@@ -21,9 +21,15 @@
     },
     "require-dev": {
         "blitz-php/coding-standard": "^1.0",
-        "phpstan/phpstan": "^1.8"
+        "phpstan/phpstan": "^1.8",
+        "kahlan/kahlan": "^5.2.8"
     },
     "scripts": {
+        "test": "kahlan --src=src --spec=spec",
+        "test:coverage": [
+            "kahlan --src=src --spec=spec --coverage=4 --clover=tests/coverage.xml",
+            "@php tests/check-coverage.php tests/coverage.xml 90"
+        ],
         "analyze": "phpstan analyse",
         "cs": [
             "php-cs-fixer fix --ansi --verbose --dry-run --diff"
