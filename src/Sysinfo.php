@@ -245,7 +245,7 @@ class Sysinfo
             return call_user_func_array([$this->adapter, $method], $arguments);
         }
 
-        throw new BadMethodCallException("Method `{$method}` not exist");
+        throw new BadMethodCallException("Method `{$method}` does not exist");
     }
 
     /**

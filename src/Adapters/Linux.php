@@ -31,15 +31,16 @@ class Linux extends BaseAdapter
      */
     public function __construct()
     {
-        $free = shell_exec('free');
-        $free = (string) trim($free);
+        $this->ram_resources = [];
+        $free                = trim((string) shell_exec('free'));
 
-        $free_arr = explode("\n", $free);
-
-        $mem = explode(' ', $free_arr[1]);
-        $mem = array_filter($mem);
-
-        $this->ram_resources = array_merge($mem);
+        if ($free !== '') {
+            $free_arr = explode("\n", $free);
+            if (isset($free_arr[1])) {
+                $mem                 = array_filter(explode(' ', $free_arr[1]), static fn ($v) => $v !== '');
+                $this->ram_resources = array_values($mem);
+            }
+        }
     }
 
     /**
@@ -83,10 +84,17 @@ class Linux extends BaseAdapter
      */
     public function cpuName(): string
     {
-        $row   = shell_exec("cat /proc/cpuinfo | grep 'model name' | uniq");
+        if (is_file('/proc/cpuinfo')) {
+            $cpu = (string) file_get_contents('/proc/cpuinfo');
+            if (preg_match('/^model name\s*:\s*(.+)$/mi', $cpu, $matches)) {
+                return trim($matches[1]);
+            }
+        }
+
+        $row   = (string) shell_exec("cat /proc/cpuinfo | grep 'model name' | uniq");
         $array = explode(':', $row);
 
-        return trim($array[1]);
+        return trim($array[1] ?? '');
     }
 
     /**
@@ -124,9 +132,9 @@ class Linux extends BaseAdapter
      */
     public function diskPartitions(): array
     {
-        // @todo implement
+        // @todo implement all mount points
 
-        return [0];
+        return ['/'];
     }
 
     /**
@@ -163,7 +171,9 @@ class Linux extends BaseAdapter
      */
     public function ramFree(bool $format = true)
     {
-        $ram = 1024 * (int) $this->ram_resources[2];
+        // `free` columns: [0]=Mem:, [1]=total, [2]=used, [3]=free, [4]=shared, [5]=buff/cache, [6]=available
+        $kb  = (int) ($this->ram_resources[6] ?? $this->ram_resources[3] ?? 0);
+        $ram = 1024 * $kb;
 
         return $format ? $this->byte2size($ram) : $ram;
     }
@@ -183,7 +193,7 @@ class Linux extends BaseAdapter
      */
     public function ramTotal(bool $format = true)
     {
-        $ram = 1024 * (int) $this->ram_resources[1];
+        $ram = 1024 * (int) ($this->ram_resources[1] ?? 0);
 
         return $format ? $this->byte2size($ram) : $ram;
     }

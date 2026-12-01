@@ -22,7 +22,7 @@ class Mac extends BaseAdapter
      */
     public function cpuCores(): int
     {
-        return (int) trim(shell_exec('sysctl -n hw.ncpu'));
+        return (int) trim((string) shell_exec('sysctl -n hw.ncpu'));
     }
 
     /**
@@ -50,7 +50,7 @@ class Mac extends BaseAdapter
      */
     public function cpuName(): string
     {
-        return shell_exec('sysctl -n machdep.cpu.brand_string');
+        return trim((string) shell_exec('sysctl -n machdep.cpu.brand_string'));
     }
 
     /**
@@ -88,9 +88,9 @@ class Mac extends BaseAdapter
      */
     public function diskPartitions(): array
     {
-        // @todo implement
+        // @todo implement all mount points
 
-        return [0];
+        return ['/'];
     }
 
     /**
@@ -147,16 +147,13 @@ class Mac extends BaseAdapter
      */
     public function ramTotal(bool $format = true)
     {
-        $total_ram = (int) shell_exec('sysctl -n hw.memsize');
+        $total_ram = (int) trim((string) shell_exec('sysctl -n hw.memsize'));
 
-        if ($total_ram) {
-            return (int) $total_ram;
+        if ($total_ram <= 0) {
+            $hostinfo  = (string) shell_exec("hostinfo | grep 'Primary memory available:'");
+            $total_ram = (int) str_replace(['Primary memory available: ', ' gigabytes'], '', $hostinfo);
+            $total_ram *= 1024 * 1024 * 1024;
         }
-
-        $total_ram = shell_exec("hostinfo | grep 'Primary memory available:'");
-        $total_ram = (int) str_replace(['Primary memory available: ', ' gigabytes'], '', $total_ram);
-
-        $total_ram *= 1024 * 1024 * 1025;
 
         return $format ? $this->byte2size($total_ram) : $total_ram;
     }

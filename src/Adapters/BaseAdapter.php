@@ -75,9 +75,9 @@ abstract class BaseAdapter
     abstract public function ramFree(bool $format = true);
 
     /**
-     * List the different memory bar
+     * List the different memory bars
      *
-     * @return array<int|string> * @return int|string if $format set to true, return an array of string like `['2GB', '4GB']` otherwise, return an array of raw value in bytes like `[2000000, 40000]`
+     * @return array<int|string> if $format set to true, return an array of strings like `['2 GB', '4 GB']` otherwise, return an array of raw values in bytes like `[2000000, 40000]`
      */
     abstract public function ramList(bool $format = true): array;
 
@@ -138,7 +138,7 @@ abstract class BaseAdapter
 
     /**
      * Determine the storage capacity of each partition on the hard drive
-     *
+     * 
      * @return array<int|string> if $format set to true, return an array of string like `['2GB', '4GB']` otherwise, return an array of raw value in bytes like `[2000000, 40000]`
      */
     public function diskPartitionsSpaces(bool $format = true, bool $onlytotalspace = true): array
@@ -176,28 +176,28 @@ abstract class BaseAdapter
     }
 
     /**
-     * Retrieve the used resources from the total resources as a percentage.
+     * Retrieve the used disk space.
      *
-     * @return int|string if $format set to true, return a string like `'2GB'` otherwise, return a raw value in bytes like `2000000`
+     * @return int|string if $format set to true, return a string like `'2 GB'` otherwise, return a raw value in bytes like `2000000`
      */
     public function diskUsed(bool $format = true, string $partition = '/')
     {
-        $usage = $this->diskTotal(false, $partition) - $this->diskFree(false, $partition);
+        $usage = max(0, $this->diskTotal(false, $partition) - $this->diskFree(false, $partition));
 
         return $format ? $this->byte2size($usage) : $usage;
     }
 
     /**
-     * Retrieve the used resources from the total resources as a percentage.
+     * Retrieve the used disk space as a percentage.
      *
-     * @return int|string if $format set to true, return a string like `'2GB'` otherwise, return a raw value in bytes like `2000000`
+     * @return float|string if $format set to true, return a string like `'45%'` otherwise, return a numeric percentage
      */
     public function diskUsedPercentage(bool $format = true, string $partition = '/')
     {
         $total = $this->diskTotal(false, $partition);
         $free  = $this->diskFree(false, $partition);
 
-        $percentage = ($total - $free) / $total * 100;
+        $percentage = $total > 0 ? (($total - $free) / $total * 100) : 0;
 
         return $format ? number_format($percentage, 0, '.', '') . '%' : $percentage;
     }
@@ -279,11 +279,16 @@ abstract class BaseAdapter
    /**
     * Finds out PHP memory limit from php.ini
     *
-    * @return int|string if $format set to true, return a string like `'2MB'` otherwise, return a raw value in bytes like `2000`
+    * @return int|string if $format set to true, return a string like `'2 MB'` (or `'Unlimited'`) otherwise, return a raw value in bytes (or `-1` if unlimited)
     */
    public function memoryLimit(bool $format = true)
    {
-       $usage = $this->getBytesFromPhpIniValue(ini_get('memory_limit'));
+       $raw = trim((string) ini_get('memory_limit'));
+       if ($raw === '-1') {
+           return $format ? 'Unlimited' : -1;
+       }
+
+       $usage = $this->getBytesFromPhpIniValue($raw);
 
        return $format ? $this->byte2size($usage) : $usage;
    }
@@ -361,14 +366,12 @@ abstract class BaseAdapter
     /**
      * Get the consumption rate (as a percentage) of the RAM
      *
-     * @return int|string if $format set to true, return a string like `'2%'` otherwise, return a raw value in bytes like `2`
+     * @return float|string if $format set to true, return a string like `'65%'` otherwise, return a numeric percentage
      */
     public function ramUsedPercentage(bool $format = true)
     {
-        $total = $this->ramTotal(false);
-        $free  = $this->ramFree(false);
-
-        $percentage = ($total - $free) / $total * 100;
+        $total      = $this->ramTotal(false);
+        $percentage = $total > 0 ? (100 - ($this->ramFree(false) / $total * 100)) : 0;
 
         return $format ? number_format($percentage, 0, '.', '') . '%' : $percentage;
     }
@@ -381,7 +384,7 @@ abstract class BaseAdapter
     protected function requiredFunction(string ...$name)
     {
         $present  = true;
-        $disabled = explode(',', ini_get('disable_functions'));
+        $disabled = array_map('trim', explode(',', (string) ini_get('disable_functions')));
 
         foreach ($name as $item) {
             if (! function_exists($item)) {
@@ -400,7 +403,7 @@ abstract class BaseAdapter
     }
 
     /**
-     * Gives the weight in byte, kb, mb depending on the number of byte passed in the parametre
+     * Gives the weight in B, KB, MB depending on the number of bytes passed in the parameter
      */
     protected function byte2size(int $bytes, int $format = 1024, int $precision = 2): string
     {
@@ -408,16 +411,22 @@ abstract class BaseAdapter
     }
 
     /**
-     * Gives the frequency in Hz, MHz, GHz, THz depending on the number of Hz passed in the parametre
+     * Gives the frequency in Hz, KHz, MHz, GHz, THz depending on the number of Hz passed in the parameter
      */
     protected function hz2size(int $hz, int $format = 1000, int $precision = 2): string
     {
-        return $this->toSize($hz, ['Hz', 'MHz', 'GHz', 'THz'], $format, $precision);
+        return $this->toSize($hz, ['Hz', 'KHz', 'MHz', 'GHz', 'THz'], $format, $precision);
     }
 
     private function toSize(int $size, array $unit, int $format, int $precision = 2): string
     {
-        return @round($size / $format ** ($i = floor(log($size, $format))), $precision) . ' ' . $unit[$i];
+        if ($size <= 0) {
+            return '0 ' . $unit[0];
+        }
+
+        $i = min((int) floor(log($size, $format)), count($unit) - 1);
+
+        return round($size / ($format ** $i), $precision) . ' ' . $unit[$i];
     }
 
     /**
@@ -429,21 +438,29 @@ abstract class BaseAdapter
      */
     protected function getBytesFromPhpIniValue($val)
     {
-        $val  = trim($val);
-        $unit = strtolower($val[strlen($val) - 1]);
-        $val  = (int) substr($val, 0, -1);
-
-        switch ($unit) {
-            case 'g':
-                $val *= 1024;
-                // no break;
-            case 'm':
-                $val *= 1024;
-                // no break;
-            case 'k':
-                $val *= 1024;
+        $val = trim((string) $val);
+        if ($val === '' || $val === '-1') {
+            return 0;
         }
 
-        return $val;
+        $last = strtolower($val[strlen($val) - 1]);
+        if (in_array($last, ['g', 'm', 'k'], true)) {
+            $bytes = (int) substr($val, 0, -1);
+
+            switch ($last) {
+                case 'g':
+                    $bytes *= 1024;
+                    // no break;
+                case 'm':
+                    $bytes *= 1024;
+                    // no break;
+                case 'k':
+                    $bytes *= 1024;
+            }
+
+            return $bytes;
+        }
+
+        return (int) $val;
     }
 }

@@ -13,14 +13,25 @@ namespace Dimtrovich\Sysinfo\Adapters;
 
 class Windows extends BaseAdapter
 {
+    private ?bool $wmicAvailable = null;
+
+    /**
+     * @var array<string, mixed>|null
+     */
+    private ?array $cimStats = null;
+
     /**
      * {@inheritDoc}
      */
     public function cpuCores(): int
     {
-        $cpu = shell_exec('wmic cpu get NumberOfCores');
+        if (! $this->hasWmic()) {
+            return (int) ($this->getCimStats()['cpu_cores'] ?? 0);
+        }
 
-        return (int) str_replace('NumberOfCores', '', $cpu);
+        $cpu = (string) shell_exec('wmic cpu get NumberOfCores');
+
+        return (int) trim(str_ireplace('NumberOfCores', '', $cpu));
     }
 
     /**
@@ -28,9 +39,13 @@ class Windows extends BaseAdapter
      */
     public function cpuFree()
     {
-        $cpu = shell_exec('wmic cpu get LoadPercentage');
+        if (! $this->hasWmic()) {
+            return (int) ($this->getCimStats()['cpu_load'] ?? 0);
+        }
 
-        return (int) str_replace('LoadPercentage ', '', $cpu);
+        $cpu = (string) shell_exec('wmic cpu get LoadPercentage');
+
+        return (int) trim(str_ireplace('LoadPercentage', '', $cpu));
     }
 
     /**
@@ -41,8 +56,11 @@ class Windows extends BaseAdapter
         $cpu = $this->cpuName();
 
         $parts = explode('@', $cpu);
+        if (isset($parts[1])) {
+            return trim($parts[1]);
+        }
 
-        return $parts[1] ?? 0;
+        return $this->cpuSpeed($format);
     }
 
     /**
@@ -50,9 +68,13 @@ class Windows extends BaseAdapter
      */
     public function cpuName(): string
     {
-        $cpu = shell_exec('wmic cpu get Name');
+        if (! $this->hasWmic()) {
+            return trim((string) ($this->getCimStats()['cpu_name'] ?? ''));
+        }
 
-        return trim(str_ireplace('Name ', '', $cpu));
+        $cpu = (string) shell_exec('wmic cpu get Name');
+
+        return trim(str_ireplace('Name', '', $cpu));
     }
 
     /**
@@ -60,9 +82,13 @@ class Windows extends BaseAdapter
      */
     public function cpuProcessors(): int
     {
-        $cpu = shell_exec('wmic cpu get NumberOfLogicalProcessors');
+        if (! $this->hasWmic()) {
+            return (int) ($this->getCimStats()['cpu_processors'] ?? 0);
+        }
 
-        return (int) str_ireplace('NumberOfLogicalProcessors ', '', $cpu);
+        $cpu = (string) shell_exec('wmic cpu get NumberOfLogicalProcessors');
+
+        return (int) trim(str_ireplace('NumberOfLogicalProcessors', '', $cpu));
     }
 
     /**
@@ -70,11 +96,16 @@ class Windows extends BaseAdapter
      */
     public function cpuSpeed(bool $format = true)
     {
-        $cpu = shell_exec('wmic cpu get CurrentClockSpeed');
+        if (! $this->hasWmic()) {
+            $mhz = (int) ($this->getCimStats()['cpu_speed_mhz'] ?? 0);
+        } else {
+            $cpu = (string) shell_exec('wmic cpu get CurrentClockSpeed');
+            $mhz = (int) trim(str_ireplace('CurrentClockSpeed', '', $cpu));
+        }
 
-        $cpu = 1000 * (int) trim(str_ireplace('CurrentClockSpeed ', '', $cpu));
+        $hz = 1000000 * $mhz;
 
-        return $format ? $this->hz2size($cpu) : $cpu;
+        return $format ? $this->hz2size($hz) : $hz;
     }
 
     /**
@@ -82,9 +113,13 @@ class Windows extends BaseAdapter
      */
     public function cpuVendor(): string
     {
-        $cpu = shell_exec('wmic cpu get Manufacturer');
+        if (! $this->hasWmic()) {
+            return trim((string) ($this->getCimStats()['cpu_vendor'] ?? ''));
+        }
 
-        return trim(str_ireplace('Manufacturer ', '', $cpu));
+        $cpu = (string) shell_exec('wmic cpu get Manufacturer');
+
+        return trim(str_ireplace('Manufacturer', '', $cpu));
     }
 
     /**
@@ -98,11 +133,12 @@ class Windows extends BaseAdapter
             return [];
         }
 
-        $drives = explode(' ', str_ireplace(['Drives: ', 'Lecteurs'], '', $drives));
+        $drives = preg_replace('/^[^:]+:\s*/', '', trim($drives));
+        $list   = preg_split('/\s+/', (string) $drives) ?: [];
 
-        $partitions = array_filter($drives, static fn ($drive) => is_dir($drive));
+        $partitions = array_filter($list, static fn ($drive) => $drive !== '' && is_dir($drive));
 
-        return $partitions;
+        return array_values($partitions);
     }
 
     public function macAddress(): ?string
@@ -152,11 +188,16 @@ class Windows extends BaseAdapter
      */
     public function ramFree(bool $format = true)
     {
-        $ram = shell_exec('wmic OS get FreePhysicalMemory /Value');
+        if (! $this->hasWmic()) {
+            $kb = (int) ($this->getCimStats()['ram_free_kb'] ?? 0);
+        } else {
+            $ram = (string) shell_exec('wmic OS get FreePhysicalMemory /Value');
+            $kb  = (int) trim(str_ireplace('FreePhysicalMemory=', '', $ram));
+        }
 
-        $ram = 1024 * (int) str_replace('FreePhysicalMemory=', '', $ram);
+        $bytes = 1024 * $kb;
 
-        return $format ? $this->byte2size($ram) : $ram;
+        return $format ? $this->byte2size($bytes) : $bytes;
     }
 
     /**
@@ -164,17 +205,25 @@ class Windows extends BaseAdapter
      */
     public function ramList(bool $format = true): array
     {
+        if (! $this->hasWmic()) {
+            $list = (array) ($this->getCimStats()['ram_modules'] ?? []);
+            if ($list === [] && ($totalKb = (int) ($this->getCimStats()['ram_total_kb'] ?? 0)) > 0) {
+                $list = [1024 * $totalKb];
+            }
+
+            return array_map(fn ($v) => $format ? $this->byte2size((int) $v) : (int) $v, $list);
+        }
+
         $ram = shell_exec('wmic memorychip get capacity');
 
         if (! is_string($ram)) {
             return [];
         }
 
-        $ram = trim(str_ireplace('Capacity ', '', $ram));
+        $ram  = trim(str_ireplace('Capacity', '', $ram));
+        $list = array_filter(preg_split('/\s+/', $ram) ?: [], static fn ($v) => is_numeric($v) && (int) $v > 0);
 
-        $list = explode(' ', $ram);
-
-        return array_map(fn ($v) => $format ? $this->byte2size((int) $v) : $v, $list);
+        return array_values(array_map(fn ($v) => $format ? $this->byte2size((int) $v) : (int) $v, $list));
     }
 
     /**
@@ -182,8 +231,48 @@ class Windows extends BaseAdapter
      */
     public function ramUsedPercentage(bool $format = true)
     {
-        $percentage = 100 - ($this->ramFree(false) / $this->ramTotal(false) * 100);
+        $total      = $this->ramTotal(false);
+        $percentage = $total > 0 ? (100 - ($this->ramFree(false) / $total * 100)) : 0;
 
         return $format ? number_format($percentage, 0, '.', '') . '%' : $percentage;
+    }
+
+    private function hasWmic(): bool
+    {
+        if ($this->wmicAvailable !== null) {
+            return $this->wmicAvailable;
+        }
+
+        $where               = (string) shell_exec('where wmic 2>NUL');
+        $this->wmicAvailable = trim($where) !== '';
+
+        return $this->wmicAvailable;
+    }
+
+    /**
+     * Fallback PowerShell CIM for Windows 11 (24H2+) where `wmic` has been removed.
+     *
+     * @return array<string, mixed>
+     */
+    private function getCimStats(): array
+    {
+        if ($this->cimStats !== null) {
+            return $this->cimStats;
+        }
+
+        $ps = 'powershell -NoProfile -NonInteractive -Command "'
+            . '$os = Get-CimInstance Win32_OperatingSystem;'
+            . '$cpu = Get-CimInstance Win32_Processor | Select-Object -First 1;'
+            . '$mem = @(Get-CimInstance Win32_PhysicalMemory | ForEach-Object { [int64]$_.Capacity });'
+            . '@{'
+            . 'cpu_name=$cpu.Name;cpu_cores=$cpu.NumberOfCores;cpu_processors=$cpu.NumberOfLogicalProcessors;'
+            . 'cpu_speed_mhz=$cpu.CurrentClockSpeed;cpu_vendor=$cpu.Manufacturer;cpu_load=$cpu.LoadPercentage;'
+            . 'ram_free_kb=$os.FreePhysicalMemory;ram_total_kb=$os.TotalVisibleMemorySize;ram_modules=$mem'
+            . '} | ConvertTo-Json -Compress"';
+
+        $json    = shell_exec($ps);
+        $decoded = is_string($json) && trim($json) !== '' ? json_decode(trim($json), true) : null;
+
+        return $this->cimStats = is_array($decoded) ? $decoded : [];
     }
 }
