@@ -19,29 +19,25 @@ trait LinuxMac
     /**
      * Find all the ips addresses
      */
-    private function findIps(string $conffile, string $ipdelim): array
+    private function findIps(string $conffile): array
     {
-        $ips = [];
-
+        $ips  = [];
         $conf = $this->getConfig($conffile);
         if (null === $conf) {
             return $ips;
         }
 
-        $lines = explode(PHP_EOL, $conf);
+        foreach (preg_split('/\r?\n/', $conf) ?: [] as $line) {
+            if (! preg_match('/\binet(?:\s+addr:)?\s*([0-9a-f:.]+)/i', $line, $matches)) {
+                continue;
+            }
 
-        $num = '(\\d|[1-9]\\d|1\\d\\d|2[0-4]\\d|25[0-5])';
-
-        foreach ($lines as $key => $line) {
-            // check for the ip signature in the line
-            if (! preg_match("/^{$num}\\.{$num}\\.{$num}\\.{$num}$/", $line) && strpos($line, $ipdelim)) {
-                // seperate out the ip
-                $ip    = substr($line, strpos($line, $ipdelim) + strlen($ipdelim));
-                $ips[] = trim(substr($ip, 0, strpos($ip, ' ')));
+            if (filter_var($matches[1], FILTER_VALIDATE_IP)) {
+                $ips[] = $matches[1];
             }
         }
 
-        return array_filter($ips, static fn ($ip) => ! empty($ip));
+        return array_values(array_unique($ips));
     }
 
     /**
@@ -54,12 +50,13 @@ trait LinuxMac
             return null;
         }
 
-        $pos = strpos($conf, $delimiter);
-        if ($pos) {
-            // seperate out the mac address
-            $str = trim(substr($conf, ($pos + strlen($delimiter))));
+        $pattern = '/(?:^|\s)' . preg_quote($delimiter, '/') . '\s*:?\s*([0-9a-f]{2}(?:[:-][0-9a-f]{2}){5})/i';
+        if (preg_match($pattern, $conf, $matches)) {
+            return $matches[1];
+        }
 
-            return trim(substr($str, 0, strpos($str, "\n")));
+        if (strcasecmp($delimiter, 'ether') === 0 && preg_match('/(?:^|\s)HWaddr\s+([0-9a-f]{2}(?:[:-][0-9a-f]{2}){5})/i', $conf, $matches)) {
+            return $matches[1];
         }
 
         return null;
@@ -67,17 +64,8 @@ trait LinuxMac
 
     private function getConfig(string $file): ?string
     {
-        $fp = @popen($file, 'rb');
-        if (! $fp) {
-            return null;
-        }
+        $conf = $this->executeCommand($file);
 
-        $conf = @fread($fp, 4096);
-        if (! $conf) {
-            return null;
-        }
-        @pclose($fp);
-
-        return $conf;
+        return is_string($conf) && $conf !== '' ? $conf : null;
     }
 }

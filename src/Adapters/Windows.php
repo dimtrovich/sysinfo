@@ -29,7 +29,7 @@ class Windows extends BaseAdapter
             return (int) ($this->getCimStats()['cpu_cores'] ?? 0);
         }
 
-        $cpu = (string) shell_exec('wmic cpu get NumberOfCores');
+        $cpu = (string) $this->executeCommand('wmic cpu get NumberOfCores');
 
         return (int) trim(str_ireplace('NumberOfCores', '', $cpu));
     }
@@ -43,7 +43,7 @@ class Windows extends BaseAdapter
             return (int) ($this->getCimStats()['cpu_load'] ?? 0);
         }
 
-        $cpu = (string) shell_exec('wmic cpu get LoadPercentage');
+        $cpu = (string) $this->executeCommand('wmic cpu get LoadPercentage');
 
         return (int) trim(str_ireplace('LoadPercentage', '', $cpu));
     }
@@ -72,7 +72,7 @@ class Windows extends BaseAdapter
             return trim((string) ($this->getCimStats()['cpu_name'] ?? ''));
         }
 
-        $cpu = (string) shell_exec('wmic cpu get Name');
+        $cpu = (string) $this->executeCommand('wmic cpu get Name');
 
         return trim(str_ireplace('Name', '', $cpu));
     }
@@ -86,7 +86,7 @@ class Windows extends BaseAdapter
             return (int) ($this->getCimStats()['cpu_processors'] ?? 0);
         }
 
-        $cpu = (string) shell_exec('wmic cpu get NumberOfLogicalProcessors');
+        $cpu = (string) $this->executeCommand('wmic cpu get NumberOfLogicalProcessors');
 
         return (int) trim(str_ireplace('NumberOfLogicalProcessors', '', $cpu));
     }
@@ -99,7 +99,7 @@ class Windows extends BaseAdapter
         if (! $this->hasWmic()) {
             $mhz = (int) ($this->getCimStats()['cpu_speed_mhz'] ?? 0);
         } else {
-            $cpu = (string) shell_exec('wmic cpu get CurrentClockSpeed');
+            $cpu = (string) $this->executeCommand('wmic cpu get CurrentClockSpeed');
             $mhz = (int) trim(str_ireplace('CurrentClockSpeed', '', $cpu));
         }
 
@@ -117,7 +117,7 @@ class Windows extends BaseAdapter
             return trim((string) ($this->getCimStats()['cpu_vendor'] ?? ''));
         }
 
-        $cpu = (string) shell_exec('wmic cpu get Manufacturer');
+        $cpu = (string) $this->executeCommand('wmic cpu get Manufacturer');
 
         return trim(str_ireplace('Manufacturer', '', $cpu));
     }
@@ -127,7 +127,7 @@ class Windows extends BaseAdapter
      */
     public function diskPartitions(): array
     {
-        $drives = shell_exec('fsutil fsinfo drives');
+        $drives = $this->executeCommand('fsutil fsinfo drives');
 
         if (! is_string($drives)) {
             return [];
@@ -143,31 +143,9 @@ class Windows extends BaseAdapter
 
     public function macAddress(): ?string
     {
-        // this windows version works on xp running apache
-        // based server. it has not been tested with anything
-        // else, however it should work with NT, and 2000 also
-        // execute the ipconfig
-        @exec('ipconfig/all', $lines);
-        // count number of lines, if none returned return MAC_404
-        // thanks go to Gert-Rainer Bitterlich <bitterlich -at- ima-dresden -dot- de>
-        if (count($lines) === 0) {
-            return null;
-        }
-        // $path the lines together
-        $conf = implode(PHP_EOL, $lines);
-
-        $lines = explode(PHP_EOL, $conf);
-
-        foreach ($lines as $key => $line) {
-            // check for the mac signature in the line
-            // originally the check was checking for the existence of string 'physical address'
-            // however Gert-Rainer Bitterlich pointed out this was for english language
-            // based servers only. preg_match updated by Gert-Rainer Bitterlich. Thanks
-            if (preg_match('/([0-9a-f][0-9a-f][-:]){5}([0-9a-f][0-9a-f])/i', $line)) {
-                $trimmedLine = trim($line);
-                // take of the mac addres and return
-                return trim(substr($trimmedLine, strrpos($trimmedLine, ' ')));
-            }
+        $conf = (string) $this->executeCommand('ipconfig /all');
+        if (preg_match('/\b([0-9a-f]{2}(?:[:-][0-9a-f]{2}){5})\b/i', $conf, $matches)) {
+            return $matches[1];
         }
 
         return null;
@@ -178,7 +156,7 @@ class Windows extends BaseAdapter
      */
     public function osRelease(): string
     {
-        $wmic = explode(PHP_EOL, shell_exec('wmic OS get Caption'));
+        $wmic = explode(PHP_EOL, (string) $this->executeCommand('wmic OS get Caption'));
 
         return trim($wmic[1] ?? '');
     }
@@ -191,7 +169,7 @@ class Windows extends BaseAdapter
         if (! $this->hasWmic()) {
             $kb = (int) ($this->getCimStats()['ram_free_kb'] ?? 0);
         } else {
-            $ram = (string) shell_exec('wmic OS get FreePhysicalMemory /Value');
+            $ram = (string) $this->executeCommand('wmic OS get FreePhysicalMemory /Value');
             $kb  = (int) trim(str_ireplace('FreePhysicalMemory=', '', $ram));
         }
 
@@ -214,7 +192,7 @@ class Windows extends BaseAdapter
             return array_map(fn ($v) => $format ? $this->byte2size((int) $v) : (int) $v, $list);
         }
 
-        $ram = shell_exec('wmic memorychip get capacity');
+        $ram = $this->executeCommand('wmic memorychip get capacity');
 
         if (! is_string($ram)) {
             return [];
@@ -243,7 +221,7 @@ class Windows extends BaseAdapter
             return $this->wmicAvailable;
         }
 
-        $where               = (string) shell_exec('where wmic 2>NUL');
+        $where               = (string) $this->executeCommand('where wmic 2>NUL');
         $this->wmicAvailable = trim($where) !== '';
 
         return $this->wmicAvailable;
@@ -270,7 +248,7 @@ class Windows extends BaseAdapter
             . 'ram_free_kb=$os.FreePhysicalMemory;ram_total_kb=$os.TotalVisibleMemorySize;ram_modules=$mem'
             . '} | ConvertTo-Json -Compress"';
 
-        $json    = shell_exec($ps);
+        $json    = $this->executeCommand($ps);
         $decoded = is_string($json) && trim($json) !== '' ? json_decode(trim($json), true) : null;
 
         return $this->cimStats = is_array($decoded) ? $decoded : [];

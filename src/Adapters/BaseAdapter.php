@@ -19,7 +19,9 @@ abstract class BaseAdapter
     abstract public function cpuCores(): int;
 
     /**
-     * Retrieve a free cpu usage
+     * Retrieve CPU usage as a percentage.
+     *
+     * @return float|int CPU usage between 0 and 100.
      */
     abstract public function cpuFree();
 
@@ -77,7 +79,7 @@ abstract class BaseAdapter
     /**
      * List the different memory bars
      *
-     * @return array<int|string> if $format set to true, return an array of strings like `['2 GB', '4 GB']` otherwise, return an array of raw values in bytes like `[2000000, 40000]`
+     * @return list<int|string> if $format set to true, return an array of strings like `['2 GB', '4 GB']` otherwise, return an array of raw values in bytes like `[2000000, 40000]`
      */
     abstract public function ramList(bool $format = true): array;
 
@@ -131,15 +133,15 @@ abstract class BaseAdapter
         $total = $this->diskTotal(false, $partition);
         $free  = $this->diskFree(false, $partition);
 
-        $percentage = $free / $total * 100;
+        $percentage = $total > 0 ? $free / $total * 100 : 0;
 
         return $format ? number_format($percentage, 0, '.', '') . '%' : $percentage;
     }
 
     /**
      * Determine the storage capacity of each partition on the hard drive
-     * 
-     * @return array<int|string> if $format set to true, return an array of string like `['2GB', '4GB']` otherwise, return an array of raw value in bytes like `[2000000, 40000]`
+     *
+     * @return list<int|string> if $format set to true, return an array of string like `['2GB', '4GB']` otherwise, return an array of raw value in bytes like `[2000000, 40000]`
      */
     public function diskPartitionsSpaces(bool $format = true, bool $onlytotalspace = true): array
     {
@@ -237,7 +239,7 @@ abstract class BaseAdapter
     /**
      * Get all the IPs address
      *
-     * @return string[]
+     * @return list<string>
      */
     public function ipsAddress(): array
     {
@@ -276,22 +278,22 @@ abstract class BaseAdapter
         return php_uname('r');
     }
 
-   /**
-    * Finds out PHP memory limit from php.ini
-    *
-    * @return int|string if $format set to true, return a string like `'2 MB'` (or `'Unlimited'`) otherwise, return a raw value in bytes (or `-1` if unlimited)
-    */
-   public function memoryLimit(bool $format = true)
-   {
-       $raw = trim((string) ini_get('memory_limit'));
-       if ($raw === '-1') {
-           return $format ? 'Unlimited' : -1;
-       }
+    /**
+     * Finds out PHP memory limit from php.ini
+     *
+     * @return int|string if $format set to true, return a string like `'2 MB'` (or `'Unlimited'`) otherwise, return a raw value in bytes (or `-1` if unlimited)
+     */
+    public function memoryLimit(bool $format = true)
+    {
+        $raw = trim((string) ini_get('memory_limit'));
+        if ($raw === '-1') {
+            return $format ? 'Unlimited' : -1;
+        }
 
-       $usage = $this->getBytesFromPhpIniValue($raw);
+        $usage = $this->getBytesFromPhpIniValue($raw);
 
-       return $format ? $this->byte2size($usage) : $usage;
-   }
+        return $format ? $this->byte2size($usage) : $usage;
+    }
 
     /**
      * Returns the amount of memory allocated to PHP
@@ -334,7 +336,8 @@ abstract class BaseAdapter
      */
     public function ramFreePercentage(bool $format = true)
     {
-        $percentage = $this->ramFree(false) / $this->ramTotal(false) * 100;
+        $total      = $this->ramTotal(false);
+        $percentage = $total > 0 ? $this->ramFree(false) / $total * 100 : 0;
 
         return $format ? number_format($percentage, 0, '.', '') . '%' : $percentage;
     }
@@ -403,6 +406,32 @@ abstract class BaseAdapter
     }
 
     /**
+     * Execute a platform command.
+     */
+    protected function executeCommand(string $command): ?string
+    {
+        return shell_exec($command);
+    }
+
+    /**
+     * Read a system file when it is available.
+     */
+    protected function readSystemFile(string $file): ?string
+    {
+        $content = @file_get_contents($file);
+
+        return $content === false ? null : $content;
+    }
+
+    /**
+     * Pause between system counter samples.
+     */
+    protected function pause(int $microseconds): void
+    {
+        usleep($microseconds);
+    }
+
+    /**
      * Gives the weight in B, KB, MB depending on the number of bytes passed in the parameter
      */
     protected function byte2size(int $bytes, int $format = 1024, int $precision = 2): string
@@ -450,9 +479,11 @@ abstract class BaseAdapter
             switch ($last) {
                 case 'g':
                     $bytes *= 1024;
+
                     // no break;
                 case 'm':
                     $bytes *= 1024;
+
                     // no break;
                 case 'k':
                     $bytes *= 1024;

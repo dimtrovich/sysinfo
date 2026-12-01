@@ -22,7 +22,7 @@ class Mac extends BaseAdapter
      */
     public function cpuCores(): int
     {
-        return (int) trim((string) shell_exec('sysctl -n hw.ncpu'));
+        return (int) trim((string) $this->executeCommand('sysctl -n hw.physicalcpu 2>/dev/null'));
     }
 
     /**
@@ -30,9 +30,12 @@ class Mac extends BaseAdapter
      */
     public function cpuFree()
     {
-        // @todo implement
+        $output = (string) $this->executeCommand("top -l 2 -n 0 | grep 'CPU usage' | tail -1");
+        if (! preg_match('/([\d.]+)%\s*user,\s*([\d.]+)%\s*sys/i', $output, $matches)) {
+            return 0;
+        }
 
-        return 0;
+        return round((float) $matches[1] + (float) $matches[2], 2);
     }
 
     /**
@@ -40,9 +43,12 @@ class Mac extends BaseAdapter
      */
     public function cpuFrequency(bool $format = true)
     {
-        // @todo implement
+        $frequency = $this->sysctlFrequency('hw.cpufrequency');
+        if ($frequency <= 0) {
+            $frequency = $this->sysctlFrequency('hw.cpufrequency_max');
+        }
 
-        return 0;
+        return $format ? $this->hz2size($frequency) : $frequency;
     }
 
     /**
@@ -50,7 +56,7 @@ class Mac extends BaseAdapter
      */
     public function cpuName(): string
     {
-        return trim((string) shell_exec('sysctl -n machdep.cpu.brand_string'));
+        return trim((string) $this->executeCommand('sysctl -n machdep.cpu.brand_string 2>/dev/null'));
     }
 
     /**
@@ -58,9 +64,7 @@ class Mac extends BaseAdapter
      */
     public function cpuProcessors(): int
     {
-        // @todo implement
-
-        return 0;
+        return (int) trim((string) $this->executeCommand('sysctl -n hw.logicalcpu 2>/dev/null'));
     }
 
     /**
@@ -68,9 +72,12 @@ class Mac extends BaseAdapter
      */
     public function cpuSpeed(bool $format = true)
     {
-        // @todo implement
+        $frequency = $this->sysctlFrequency('hw.cpufrequency');
+        if ($frequency <= 0) {
+            $frequency = $this->sysctlFrequency('hw.cpufrequency_max');
+        }
 
-        return 0;
+        return $format ? $this->hz2size($frequency) : $frequency;
     }
 
     /**
@@ -78,7 +85,21 @@ class Mac extends BaseAdapter
      */
     public function cpuVendor(): string
     {
-        // @todo implement
+        $vendor = trim((string) $this->executeCommand('sysctl -n machdep.cpu.vendor 2>/dev/null'));
+        if ($vendor !== '') {
+            return $vendor;
+        }
+
+        $name = $this->cpuName();
+        if (str_contains(strtolower($name), strtolower('Apple'))) {
+            return 'Apple';
+        }
+        if (str_contains(strtolower($name), strtolower('AMD'))) {
+            return 'AMD';
+        }
+        if (str_contains(strtolower($name), strtolower('Intel'))) {
+            return 'Intel';
+        }
 
         return '';
     }
@@ -88,9 +109,24 @@ class Mac extends BaseAdapter
      */
     public function diskPartitions(): array
     {
-        // @todo implement all mount points
+        $output = $this->executeCommand('df -Pk');
+        if ($output === null || trim($output) === '') {
+            return [];
+        }
 
-        return ['/'];
+        $partitions = [];
+
+        foreach (array_slice(preg_split('/\r?\n/', trim($output)) ?: [], 1) as $line) {
+            $fields = preg_split('/\s+/', trim($line)) ?: [];
+            if (count($fields) < 6) {
+                continue;
+            }
+
+            $mount              = str_replace('\\040', ' ', end($fields));
+            $partitions[$mount] = $mount;
+        }
+
+        return array_values($partitions);
     }
 
     /**
@@ -100,10 +136,10 @@ class Mac extends BaseAdapter
     {
         $ips = array_merge(
             parent::ipsAddress(),
-            $this->findIps('/sbin/ifconfig', 'inet ')
+            $this->findIps('/sbin/ifconfig'),
         );
 
-        return array_unique(array_filter($ips, static fn ($ip) => ! empty($ip)));
+        return array_values(array_unique(array_filter($ips, static fn ($ip) => ! empty($ip))));
     }
 
     /**
@@ -119,7 +155,7 @@ class Mac extends BaseAdapter
      */
     public function osRelease(): string
     {
-        return trim(shell_exec('uname -rs'));
+        return trim((string) $this->executeCommand('uname -rs'));
     }
 
     /**
@@ -127,9 +163,22 @@ class Mac extends BaseAdapter
      */
     public function ramFree(bool $format = true)
     {
-        $ram = 1024 * (int) shell_exec("ps -caxm -orss= | awk '{ sum += $1 } END { print sum }'"); // KB
+        $stats = (string) $this->executeCommand('vm_stat');
+        $pages = 0;
 
-        return $format ? $this->byte2size($ram) : $ram;
+        foreach (['free', 'inactive', 'speculative', 'purgeable'] as $name) {
+            if (preg_match('/^Pages ' . $name . ':\s*(\d+)/mi', $stats, $matches)) {
+                $pages += (int) $matches[1];
+            }
+        }
+
+        $pageSize = 4096;
+        if (preg_match('/page size of\s+(\d+)\s+bytes/i', $stats, $matches)) {
+            $pageSize = (int) $matches[1];
+        }
+        $bytes = $pages * $pageSize;
+
+        return $format ? $this->byte2size($bytes) : $bytes;
     }
 
     /**
@@ -137,9 +186,12 @@ class Mac extends BaseAdapter
      */
     public function ramList(bool $format = true): array
     {
-        // @todo implement
+        $total = $this->ramTotal(false);
+        if ($total <= 0) {
+            return [];
+        }
 
-        return [];
+        return [$format ? $this->byte2size($total) : $total];
     }
 
     /**
@@ -147,14 +199,22 @@ class Mac extends BaseAdapter
      */
     public function ramTotal(bool $format = true)
     {
-        $total_ram = (int) trim((string) shell_exec('sysctl -n hw.memsize'));
+        $total = (int) trim((string) $this->executeCommand('sysctl -n hw.memsize 2>/dev/null'));
 
-        if ($total_ram <= 0) {
-            $hostinfo  = (string) shell_exec("hostinfo | grep 'Primary memory available:'");
-            $total_ram = (int) str_replace(['Primary memory available: ', ' gigabytes'], '', $hostinfo);
-            $total_ram *= 1024 * 1024 * 1024;
+        if ($total <= 0) {
+            $hostInfo = (string) $this->executeCommand("hostinfo | grep 'Primary memory available:'");
+            if (preg_match('/Primary memory available:\s*([\d.]+)\s*(gigabytes|megabytes)/i', $hostInfo, $matches)) {
+                $total = (int) round((float) $matches[1] * (str_starts_with(strtolower($matches[2]), strtolower('giga')) ? 1024 ** 3 : 1024 ** 2));
+            }
         }
 
-        return $format ? $this->byte2size($total_ram) : $total_ram;
+        return $format ? $this->byte2size($total) : $total;
+    }
+
+    private function sysctlFrequency(string $key): int
+    {
+        $value = trim((string) $this->executeCommand('sysctl -n ' . $key . ' 2>/dev/null'));
+
+        return is_numeric($value) ? (int) $value : 0;
     }
 }

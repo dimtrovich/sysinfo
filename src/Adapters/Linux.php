@@ -20,26 +20,21 @@ class Linux extends BaseAdapter
     /**
      * Contains all the memory stats from 'free'.
      *
-     * @var array
+     * @var array<int, string>
      */
-    private $ram_resources;
+    private $ram_resources = [];
 
-    /**
-     * Retrieves all memory statistics from 'free' that we need.
-     *
-     * @return void
-     */
     public function __construct()
     {
-        $this->ram_resources = [];
-        $free                = trim((string) shell_exec('free'));
+        $free = trim((string) $this->executeCommand('free'));
+        if ($free === '') {
+            return;
+        }
 
-        if ($free !== '') {
-            $free_arr = explode("\n", $free);
-            if (isset($free_arr[1])) {
-                $mem                 = array_filter(explode(' ', $free_arr[1]), static fn ($v) => $v !== '');
-                $this->ram_resources = array_values($mem);
-            }
+        $lines = preg_split('/\r?\n/', $free) ?: [];
+        if (isset($lines[1])) {
+            $memory              = preg_split('/\s+/', trim($lines[1])) ?: [];
+            $this->ram_resources = $memory;
         }
     }
 
@@ -48,15 +43,21 @@ class Linux extends BaseAdapter
      */
     public function cpuCores(): int
     {
-        if (! is_file('/proc/cpuinfo')) {
-            return 1;
+        $cpuInfo = $this->cpuInfo();
+        preg_match_all('/^processor\s*:/mi', $cpuInfo, $processors);
+
+        preg_match_all('/^physical id\s*:\s*(\d+)\s*$.*?^core id\s*:\s*(\d+)\s*$/msi', $cpuInfo, $cores);
+        $uniqueCores = [];
+
+        foreach ($cores[1] as $index => $physicalId) {
+            $uniqueCores[$physicalId . ':' . $cores[2][$index]] = true;
         }
 
-        $cpu = file_get_contents('/proc/cpuinfo');
+        if ($uniqueCores !== []) {
+            return count($uniqueCores);
+        }
 
-        preg_match_all('/^processor/m', $cpu, $matches);
-
-        return count($matches[0]);
+        return max(1, count($processors[0]));
     }
 
     /**
@@ -64,9 +65,24 @@ class Linux extends BaseAdapter
      */
     public function cpuFree()
     {
-        // @todo implement
+        $first = $this->cpuTimes();
+        if ($first === []) {
+            return 0;
+        }
 
-        return 0;
+        $this->pause(100000);
+        $second = $this->cpuTimes();
+        if ($second === []) {
+            return 0;
+        }
+
+        $totalDelta = $second['total'] - $first['total'];
+        $idleDelta  = $second['idle'] - $first['idle'];
+        if ($totalDelta <= 0) {
+            return 0;
+        }
+
+        return round(max(0, min(100, ($totalDelta - $idleDelta) / $totalDelta * 100)), 2);
     }
 
     /**
@@ -74,9 +90,16 @@ class Linux extends BaseAdapter
      */
     public function cpuFrequency(bool $format = true)
     {
-        // @todo implement
+        $cpuInfo = $this->cpuInfo();
+        if (! preg_match('/^cpu MHz\s*:\s*([\d.]+)/mi', $cpuInfo, $matches)) {
+            $mhz = $this->frequencyFromFile('/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq', 1000);
+        } else {
+            $mhz = (float) $matches[1];
+        }
 
-        return 0;
+        $hz = (int) round($mhz * 1000000);
+
+        return $format ? $this->hz2size($hz) : $hz;
     }
 
     /**
@@ -84,17 +107,12 @@ class Linux extends BaseAdapter
      */
     public function cpuName(): string
     {
-        if (is_file('/proc/cpuinfo')) {
-            $cpu = (string) file_get_contents('/proc/cpuinfo');
-            if (preg_match('/^model name\s*:\s*(.+)$/mi', $cpu, $matches)) {
-                return trim($matches[1]);
-            }
+        $cpuInfo = $this->cpuInfo();
+        if (preg_match('/^(?:model name|Hardware)\s*:\s*(.+)$/mi', $cpuInfo, $matches)) {
+            return trim($matches[1]);
         }
 
-        $row   = (string) shell_exec("cat /proc/cpuinfo | grep 'model name' | uniq");
-        $array = explode(':', $row);
-
-        return trim($array[1] ?? '');
+        return '';
     }
 
     /**
@@ -102,9 +120,14 @@ class Linux extends BaseAdapter
      */
     public function cpuProcessors(): int
     {
-        // @todo implement
+        $cpuInfo = $this->cpuInfo();
+        preg_match_all('/^processor\s*:/mi', $cpuInfo, $matches);
 
-        return 0;
+        if ($matches[0] !== []) {
+            return count($matches[0]);
+        }
+
+        return max(0, (int) trim((string) $this->executeCommand('getconf _NPROCESSORS_ONLN 2>/dev/null')));
     }
 
     /**
@@ -112,9 +135,14 @@ class Linux extends BaseAdapter
      */
     public function cpuSpeed(bool $format = true)
     {
-        // @todo implement
+        $frequency = $this->frequencyFromFile('/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq', 1000);
+        if ($frequency <= 0) {
+            return $this->cpuFrequency($format);
+        }
 
-        return 0;
+        $hz = $frequency * 1000000;
+
+        return $format ? $this->hz2size($hz) : $hz;
     }
 
     /**
@@ -122,7 +150,10 @@ class Linux extends BaseAdapter
      */
     public function cpuVendor(): string
     {
-        // @todo implement
+        $cpuInfo = $this->cpuInfo();
+        if (preg_match('/^(?:vendor_id|CPU implementer)\s*:\s*(.+)$/mi', $cpuInfo, $matches)) {
+            return trim($matches[1]);
+        }
 
         return '';
     }
@@ -132,9 +163,32 @@ class Linux extends BaseAdapter
      */
     public function diskPartitions(): array
     {
-        // @todo implement all mount points
+        $mounts = $this->readSystemFile('/proc/self/mounts');
+        if ($mounts === null) {
+            $mounts = $this->readSystemFile('/proc/mounts');
+        }
+        if ($mounts === null) {
+            return [];
+        }
 
-        return ['/'];
+        $excludedTypes = [
+            'autofs', 'binfmt_misc', 'cgroup', 'cgroup2', 'configfs', 'debugfs', 'devpts',
+            'devtmpfs', 'fusectl', 'hugetlbfs', 'mqueue', 'nsfs', 'overlay', 'proc',
+            'pstore', 'rpc_pipefs', 'securityfs', 'sysfs', 'tmpfs',
+        ];
+        $partitions = [];
+
+        foreach (preg_split('/\r?\n/', trim($mounts)) ?: [] as $line) {
+            $fields = preg_split('/\s+/', trim($line)) ?: [];
+            if (count($fields) < 3 || in_array($fields[2], $excludedTypes, true)) {
+                continue;
+            }
+
+            $mount              = str_replace(['\\040', '\\011', '\\134'], [' ', "\t", '\\'], $fields[1]);
+            $partitions[$mount] = $mount;
+        }
+
+        return array_values($partitions);
     }
 
     /**
@@ -144,10 +198,10 @@ class Linux extends BaseAdapter
     {
         $ips = array_merge(
             parent::ipsAddress(),
-            $this->findIps('/sbin/ifconfig', 'inet addr:')
+            $this->findIps('/sbin/ifconfig'),
         );
 
-        return array_unique(array_filter($ips, static fn ($ip) => ! empty($ip)));
+        return array_values(array_unique(array_filter($ips, static fn ($ip) => ! empty($ip))));
     }
 
     /**
@@ -155,7 +209,7 @@ class Linux extends BaseAdapter
      */
     public function macAddress(): ?string
     {
-        return $this->findMacAddress('/sbin/ifconfig', 'HWaddr');
+        return $this->findMacAddress('/sbin/ifconfig', 'ether');
     }
 
     /**
@@ -163,7 +217,10 @@ class Linux extends BaseAdapter
      */
     public function osRelease(): string
     {
-        return @parse_ini_file('/etc/os-release')['PRETTY_NAME'];
+        $contents = $this->readSystemFile('/etc/os-release');
+        $release  = $contents === null ? false : parse_ini_string($contents);
+
+        return is_array($release) ? (string) ($release['PRETTY_NAME'] ?? '') : '';
     }
 
     /**
@@ -171,7 +228,6 @@ class Linux extends BaseAdapter
      */
     public function ramFree(bool $format = true)
     {
-        // `free` columns: [0]=Mem:, [1]=total, [2]=used, [3]=free, [4]=shared, [5]=buff/cache, [6]=available
         $kb  = (int) ($this->ram_resources[6] ?? $this->ram_resources[3] ?? 0);
         $ram = 1024 * $kb;
 
@@ -183,9 +239,24 @@ class Linux extends BaseAdapter
      */
     public function ramList(bool $format = true): array
     {
-        // @todo implement
+        $output = (string) $this->executeCommand('dmidecode -t memory 2>/dev/null');
+        preg_match_all('/^\s*Size:\s*(\d+)\s*(MB|GB|TB)\s*$/mi', $output, $matches, PREG_SET_ORDER);
 
-        return [];
+        $modules = [];
+
+        foreach ($matches as $match) {
+            $multiplier = ['MB' => 1024 ** 2, 'GB' => 1024 ** 3, 'TB' => 1024 ** 4][strtoupper($match[2])];
+            $modules[]  = (int) $match[1] * $multiplier;
+        }
+
+        if ($modules === []) {
+            $total = (int) ($this->ram_resources[1] ?? 0) * 1024;
+            if ($total > 0) {
+                $modules[] = $total;
+            }
+        }
+
+        return array_map(fn ($bytes) => $format ? $this->byte2size($bytes) : $bytes, $modules);
     }
 
     /**
@@ -196,5 +267,38 @@ class Linux extends BaseAdapter
         $ram = 1024 * (int) ($this->ram_resources[1] ?? 0);
 
         return $format ? $this->byte2size($ram) : $ram;
+    }
+
+    private function cpuInfo(): string
+    {
+        return (string) $this->readSystemFile('/proc/cpuinfo');
+    }
+
+    /**
+     * @return array{total: int, idle: int}|array{}
+     */
+    private function cpuTimes(): array
+    {
+        $stat = $this->readSystemFile('/proc/stat');
+        if ($stat === null || ! preg_match('/^cpu\s+([\d ]+)/m', $stat, $matches)) {
+            return [];
+        }
+
+        $values = array_map('intval', preg_split('/\s+/', trim($matches[1])) ?: []);
+        if (count($values) < 4) {
+            return [];
+        }
+
+        return [
+            'total' => array_sum($values),
+            'idle'  => $values[3] + ($values[4] ?? 0),
+        ];
+    }
+
+    private function frequencyFromFile(string $file, int $divisor): int
+    {
+        $frequency = trim((string) $this->readSystemFile($file));
+
+        return is_numeric($frequency) ? (int) ((int) $frequency / $divisor) : 0;
     }
 }
